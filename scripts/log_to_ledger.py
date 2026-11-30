@@ -14,7 +14,7 @@ RESULTS = {"PENDING", "WINNER", "LOSER", "NEUTRAL"}
 def clean(value: str) -> str:
     """Keep the Markdown table intact: no pipes, no newlines, no long dashes."""
     value = value.replace("|", "/").replace("\n", " ").replace("\r", " ")
-    value = value.replace("—", "-").replace("–", "-")
+    value = value.replace(chr(0x2014), "-").replace(chr(0x2013), "-")
     return " ".join(value.split()) or "-"
 
 

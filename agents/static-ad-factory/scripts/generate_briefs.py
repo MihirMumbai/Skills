@@ -55,7 +55,7 @@ def slugify(text: str, max_len: int = 40) -> str:
 
 
 def no_long_dashes(text: str) -> str:
-    return text.replace("—", ", ").replace("–", "-")
+    return text.replace(chr(0x2014), ", ").replace(chr(0x2013), "-")
 
 
 def validate(concept: dict, config: dict) -> tuple[list[str], list[str]]:
