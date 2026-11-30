@@ -7,4 +7,3 @@ Result: `PENDING`, `WINNER`, `LOSER`, `NEUTRAL`
 
 | Date | Agent | Task | Action Taken | Status | Result | Notes |
 |---|---|---|---|---|---|---|
-| 2026-11-30 | system | Initialise Marketing OS | Scaffolded core files and first two agents | EXECUTED | NEUTRAL | Setup only |

@@ -1,0 +1,9 @@
+{
+  "name": "author-os",
+  "version": "0.1.0",
+  "description": "AI marketing team for self-published authors and small publishers on Amazon. Agents draft ads, blurbs, keywords and launch plans from your catalogue and royalty data, and never spend money or publish without your typed APPROVE.",
+  "author": {
+    "name": "[Your name or company]"
+  },
+  "keywords": ["kdp", "amazon-ads", "self-publishing", "book-marketing", "authors"]
+}

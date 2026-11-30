@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Save approved static ad concepts as structured JSON and Markdown briefs.
+"""Save approved book ad concepts as structured JSON and Markdown briefs.
 
-Usage:
-    python3 agents/static-ad-factory/scripts/generate_briefs.py --input path/to/concepts.json
+Usage (run from the author's workspace folder):
+    python3 <skill-folder>/scripts/generate_briefs.py --input outputs/book-ad-factory/drafts/concepts.json
 
 This script only writes local files. It never calls an image API, an ad
 platform or anything that costs money.
 
-Output layout:
-    agents/static-ad-factory/outputs/<YYYY-MM-DD>_<run-name>/
+Config: <workspace>/config/book-ad-factory.yaml if present, else the
+config.yaml shipped next to the skill.
+
+Output layout (inside the workspace):
+    outputs/book-ad-factory/<YYYY-MM-DD>_<run-name>/
         index.md
         <concept-id>_<angle>/
             concept.json
@@ -24,28 +27,31 @@ import re
 import sys
 from pathlib import Path
 
-AGENT_DIR = Path(__file__).resolve().parent.parent
-CONFIG_PATH = AGENT_DIR / "config.yaml"
+SKILL_DIR = Path(__file__).resolve().parent.parent
+SKILL_CONFIG = SKILL_DIR / "config.yaml"
+WORKSPACE_CONFIG = Path("config") / "book-ad-factory.yaml"
 
 REQUIRED_FIELDS = ("id", "angle", "hook", "headline", "primary_text", "cta", "image_prompts")
 
 DEFAULT_CONFIG = {
     "aspect_ratios": [{"ratio": "1:1"}, {"ratio": "4:5"}, {"ratio": "9:16"}],
+    "default_placements": ["1:1", "4:5", "9:16"],
     "copy_limits": {"headline_max_chars": 40, "primary_text_max_chars": 125},
     "brand_colors": {},
-    "outputs_dir": "outputs",
+    "outputs_dir": "outputs/book-ad-factory",
 }
 
 
-def load_config() -> dict:
+def load_config(override: Path | None = None) -> dict:
+    path = override or (WORKSPACE_CONFIG if WORKSPACE_CONFIG.exists() else SKILL_CONFIG)
     try:
         import yaml  # type: ignore
     except ImportError:
         print("Note: PyYAML not installed, using default config. Install with: pip install pyyaml")
         return DEFAULT_CONFIG
-    if not CONFIG_PATH.exists():
+    if not path.exists():
         return DEFAULT_CONFIG
-    with CONFIG_PATH.open(encoding="utf-8") as f:
+    with path.open(encoding="utf-8") as f:
         return {**DEFAULT_CONFIG, **(yaml.safe_load(f) or {})}
 
 
@@ -85,7 +91,7 @@ def validate(concept: dict, config: dict) -> tuple[list[str], list[str]]:
         if not p.get("prompt"):
             errors.append(f"[{cid}] empty image prompt for {ratio}")
         seen.add(ratio)
-    missing = allowed - seen
+    missing = set(config.get("default_placements") or allowed) - seen
     if prompts and missing:
         warnings.append(f"[{cid}] no prompt for aspect ratio(s): {', '.join(sorted(missing))}")
 
@@ -98,11 +104,13 @@ def brief_markdown(concept: dict, run: dict, config: dict) -> str:
         f"# {concept['id']}: {concept['angle']}",
         "",
         f"- Run: {run['run_name']}",
-        f"- Product: {run.get('product', '-')}",
+        f"- Book: {run.get('book') or '-'}",
+        f"- Platform: {concept.get('platform', '-')}",
         f"- Lever: {concept.get('lever', '-')}",
         f"- Audience: {concept.get('audience', '-')}",
         f"- Saved: {run['saved_at']}",
         "- Image status: NOT GENERATED (requires APPROVE)",
+        f"- Cover placement: {concept.get('cover_placement', '-')} (place the real cover file here; never AI-render the cover)",
         "",
         "## Hook",
         "",
@@ -134,6 +142,7 @@ def brief_markdown(concept: dict, run: dict, config: dict) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Save approved ad concepts as JSON and Markdown briefs.")
     ap.add_argument("--input", required=True, type=Path, help="Concepts JSON file")
+    ap.add_argument("--config", type=Path, help="Override config path")
     ap.add_argument("--strict", action="store_true", help="Treat warnings as errors")
     args = ap.parse_args()
 
@@ -147,7 +156,7 @@ def main() -> int:
         print(f"Invalid JSON in {args.input}: {e}", file=sys.stderr)
         return 1
 
-    config = load_config()
+    config = load_config(args.config)
     concepts = data.get("concepts") or []
     approved = [c for c in concepts if c.get("approved") is True]
     skipped = len(concepts) - len(approved)
@@ -170,8 +179,9 @@ def main() -> int:
         return 1
 
     today = dt.date.today().isoformat()
-    run_name = slugify(data.get("run_name") or data.get("product") or "ad-run")
-    out_root = AGENT_DIR / config.get("outputs_dir", "outputs")
+    book = data.get("book") or data.get("product")
+    run_name = slugify(data.get("run_name") or book or "ad-run")
+    out_root = Path(config.get("outputs_dir", "outputs/book-ad-factory"))
     run_dir = out_root / f"{today}_{run_name}"
     n = 2
     while run_dir.exists():
@@ -181,15 +191,15 @@ def main() -> int:
 
     run_meta = {
         "run_name": run_dir.name,
-        "product": data.get("product"),
+        "book": book,
         "saved_at": dt.datetime.now().isoformat(timespec="seconds"),
         "source_file": str(args.input),
     }
 
-    index = [f"# Ad brief run: {run_dir.name}", "", f"- Product: {run_meta['product'] or '-'}",
+    index = [f"# Ad brief run: {run_dir.name}", "", f"- Book: {run_meta['book'] or '-'}",
              f"- Saved: {run_meta['saved_at']}", f"- Approved concepts: {len(approved)}",
              f"- Skipped (not approved): {skipped}", "",
-             "| ID | Angle | Lever | Headline | Folder |", "|---|---|---|---|---|"]
+             "| ID | Angle | Platform | Lever | Headline | Folder |", "|---|---|---|---|---|---|"]
 
     for c in approved:
         folder = run_dir / f"{slugify(str(c['id']), 10)}_{slugify(c['angle'])}"
@@ -198,12 +208,12 @@ def main() -> int:
         (folder / "concept.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         (folder / "brief.md").write_text(brief_markdown(c, run_meta, config), encoding="utf-8")
         cell = lambda s: str(s).replace("|", "/")
-        index.append(f"| {cell(c['id'])} | {cell(c['angle'])} | {cell(c.get('lever', '-'))} | "
+        index.append(f"| {cell(c['id'])} | {cell(c['angle'])} | {cell(c.get('platform', '-'))} | {cell(c.get('lever', '-'))} | "
                      f"{cell(c['headline'])} | {folder.name}/ |")
 
     (run_dir / "index.md").write_text(no_long_dashes("\n".join(index)) + "\n", encoding="utf-8")
 
-    print(f"Saved {len(approved)} brief(s) to {run_dir.relative_to(AGENT_DIR.parent.parent)}")
+    print(f"Saved {len(approved)} brief(s) to {run_dir}")
     if skipped:
         print(f"Skipped {skipped} concept(s) not marked approved.")
     print("No images generated. Image generation requires APPROVE (CLAUDE.md Rule 2).")
